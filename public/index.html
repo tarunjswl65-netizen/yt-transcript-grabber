@@ -188,10 +188,86 @@
       </div>
     </section>
 
+    <!-- Dynamic Google AdSense Slot (Auto-activates when ADSENSE_CLIENT_ID is configured) -->
+    <aside id="ad-banner-wrap" class="ad-banner-wrap hidden" aria-label="Sponsored Advertisement">
+      <span class="ad-label">Advertisement</span>
+      <div id="adsense-slot"></div>
+    </aside>
+
+    <!-- SEO & AdSense Editorial Guide: How It Works -->
+    <section class="info-section" aria-labelledby="how-it-works-heading">
+      <h2 id="how-it-works-heading" class="section-heading">How to Extract a YouTube Transcript</h2>
+      <div class="steps-grid">
+        <div class="step-card">
+          <span class="step-num">1</span>
+          <h3>Copy Video Link</h3>
+          <p>Open any public YouTube video, YouTube Short, or shareable <code>youtu.be</code> link that includes subtitles or auto-captions.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">2</span>
+          <h3>Paste &amp; Extract</h3>
+          <p>Paste the link in the input box above and click <strong>Get Transcript</strong>. English captions load first, with automatic default-language fallback.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">3</span>
+          <h3>Copy or Save .txt</h3>
+          <p>Toggle timestamps like <code>[00:15]</code> on for show notes or off for clean reading paragraphs, then copy or download as a <code>.txt</code> file.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frequently Asked Questions -->
+    <section class="info-section" aria-labelledby="faq-heading">
+      <h2 id="faq-heading" class="section-heading">Frequently Asked Questions</h2>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary>Is YT Transcript Grabber completely free to use?</summary>
+          <p>Yes. YT Transcript Grabber is 100% free with no account registration required. You can extract, copy, and download transcripts as plain text files anytime.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Which YouTube link formats are supported?</summary>
+          <p>We support standard watch URLs (<code>youtube.com/watch?v=...</code>), mobile links, short share links (<code>youtu.be/...</code>), and vertical <code>youtube.com/shorts/...</code> videos.</p>
+        </details>
+        <details class="faq-item">
+          <summary>What happens if a video is not in English?</summary>
+          <p>Our extractor automatically checks for manual or auto-generated English captions first. If none exist, it falls back to the video's original default caption language.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Why does a video say captions are unavailable?</summary>
+          <p>Some creators disable subtitles on their uploads, and private, members-only, or active live streams do not expose public caption tracks. Try any public video where the YouTube CC button is available.</p>
+        </details>
+      </div>
+    </section>
+
     <footer class="app-footer">
-      <p>Built for fast reading &amp; note-taking &middot; Works with public captioned YouTube videos</p>
+      <p>Built for fast reading, study notes &amp; content research &middot; Works with public captioned YouTube videos</p>
+      <nav class="footer-links" aria-label="Legal and site information">
+        <button type="button" class="footer-link-btn" data-modal="about">About</button>
+        <span aria-hidden="true">&middot;</span>
+        <button type="button" class="footer-link-btn" data-modal="privacy">Privacy Policy</button>
+        <span aria-hidden="true">&middot;</span>
+        <button type="button" class="footer-link-btn" data-modal="terms">Terms of Use</button>
+        <span aria-hidden="true">&middot;</span>
+        <button type="button" class="footer-link-btn" data-modal="contact">Contact</button>
+      </nav>
     </footer>
   </main>
+
+  <!-- Legal / Info Modal for AdSense Compliance -->
+  <div id="legal-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title" class="modal-title">Information</h2>
+        <button type="button" id="modal-close-btn" class="clear-btn" aria-label="Close dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
 
   <!-- Toast Confirmation -->
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true">

@@ -392,4 +392,113 @@
 
     showToast('Downloaded .txt!');
   });
+
+  // Legal / Info Modals for AdSense Compliance
+  const legalModal = document.getElementById('legal-modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalBody = document.getElementById('modal-body');
+  const modalCloseBtn = document.getElementById('modal-close-btn');
+
+  const LEGAL_PAGES = {
+    about: {
+      title: 'About YT Transcript Grabber',
+      html: `
+        <p><strong>YT Transcript Grabber</strong> is a fast, free web utility built for students, researchers, journalists, and creators who want to read, study, and reference public YouTube video captions cleanly.</p>
+        <h3>Our Mission</h3>
+        <p>Long lectures, tutorials, and interviews contain valuable knowledge that is much faster to scan as text. Our goal is to provide an uncluttered, mobile-friendly reader with instant timestamp toggling and plain-text export.</p>
+      `,
+    },
+    privacy: {
+      title: 'Privacy Policy',
+      html: `
+        <h3>Information We Process</h3>
+        <p>YT Transcript Grabber does not require user registration and does not store personal profiles. When you submit a public YouTube link, our server fetches publicly available caption tracks solely to display them in your browser.</p>
+        <h3>Cookies &amp; Google AdSense</h3>
+        <p>Third-party vendors, including Google, may use cookies (such as the DoubleClick cookie) to serve ads based on a user's prior visits to this website or other websites on the internet.</p>
+        <p>Users may opt out of personalized advertising by visiting <a href="https://www.google.com/settings/ads" target="_blank" rel="noopener noreferrer" style="color:#ff4d70">Google Ads Settings</a>.</p>
+      `,
+    },
+    terms: {
+      title: 'Terms of Use',
+      html: `
+        <h3>Permitted Use</h3>
+        <p>This tool is provided on an "as-is" basis for personal study, accessibility, research, and note-taking from publicly captioned videos. All video titles, thumbnails, and spoken content remain the intellectual property of their respective creators.</p>
+        <p>YT Transcript Grabber is an independent web utility and is not affiliated with or endorsed by YouTube or Google LLC.</p>
+      `,
+    },
+    contact: {
+      title: 'Contact & Feedback',
+      html: `
+        <p>Have feedback, feature ideas, or questions regarding YT Transcript Grabber?</p>
+        <p>You can open an issue or reach the maintainer directly via our public repository at <a href="https://github.com/tarunjswl65-netizen/yt-transcript-grabber" target="_blank" rel="noopener noreferrer" style="color:#ff4d70">github.com/tarunjswl65-netizen/yt-transcript-grabber</a>.</p>
+      `,
+    },
+  };
+
+  document.querySelectorAll('[data-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-modal');
+      const page = LEGAL_PAGES[key];
+      if (!page || !legalModal) return;
+      modalTitle.textContent = page.title;
+      modalBody.innerHTML = page.html;
+      legalModal.classList.remove('hidden');
+    });
+  });
+
+  if (modalCloseBtn && legalModal) {
+    modalCloseBtn.addEventListener('click', () => legalModal.classList.add('hidden'));
+    legalModal.addEventListener('click', (e) => {
+      if (e.target === legalModal) legalModal.classList.add('hidden');
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !legalModal.classList.contains('hidden')) {
+        legalModal.classList.add('hidden');
+      }
+    });
+  }
+
+  // Dynamic Google AdSense Auto-Loader
+  async function initAdSense() {
+    if (window.location.protocol === 'file:') return;
+    try {
+      const res = await fetch('/api/config');
+      if (!res.ok) return;
+      const cfg = await res.json();
+      const clientId = (cfg.adsenseClientId || '').trim();
+      if (!clientId.startsWith('ca-pub-')) return;
+
+      const meta = document.createElement('meta');
+      meta.name = 'google-adsense-account';
+      meta.content = clientId;
+      document.head.appendChild(meta);
+
+      const script = document.createElement('script');
+      script.async = true;
+      script.crossOrigin = 'anonymous';
+      script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`;
+      document.head.appendChild(script);
+
+      if (cfg.adsenseSlotId) {
+        const adWrap = document.getElementById('ad-banner-wrap');
+        const adSlot = document.getElementById('adsense-slot');
+        if (adWrap && adSlot) {
+          const ins = document.createElement('ins');
+          ins.className = 'adsbygoogle';
+          ins.style.display = 'block';
+          ins.setAttribute('data-ad-client', clientId);
+          ins.setAttribute('data-ad-slot', cfg.adsenseSlotId.trim());
+          ins.setAttribute('data-ad-format', 'auto');
+          ins.setAttribute('data-full-width-responsive', 'true');
+          adSlot.appendChild(ins);
+          adWrap.classList.remove('hidden');
+          (window.adsbygoogle = window.adsbygoogle || []).push({});
+        }
+      }
+    } catch {
+      // Ignore config errors silently
+    }
+  }
+
+  initAdSense();
 })();
