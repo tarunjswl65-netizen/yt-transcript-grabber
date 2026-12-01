@@ -1,0 +1,13 @@
+{
+  "name": "yt-transcript-grabber",
+  "version": "1.0.0",
+  "description": "Clean, modern, mobile-friendly web app to extract transcripts from YouTube videos.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
