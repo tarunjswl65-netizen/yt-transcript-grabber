@@ -7,6 +7,13 @@ const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const FETCH_TIMEOUT_MS = 15000;
 
+// In-memory LRU cache to serve repeated videos instantly and save upstream calls
+const TRANSCRIPT_CACHE = new Map();
+const MAX_CACHE_ENTRIES = 300;
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+let cachedVisitorData = { value: '', expiresAt: 0 };
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -40,23 +47,38 @@ class TranscriptError extends Error {
   }
 }
 
-/**
- * Parses YouTube URLs across watch?v=, youtu.be/, /shorts/, /live/, and /embed/ formats.
- * Returns { videoId, errorReason }
- */
+function getCachedTranscript(videoId) {
+  const entry = TRANSCRIPT_CACHE.get(videoId);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    TRANSCRIPT_CACHE.delete(videoId);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCachedTranscript(videoId, data) {
+  if (TRANSCRIPT_CACHE.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = TRANSCRIPT_CACHE.keys().next().value;
+    if (oldestKey) TRANSCRIPT_CACHE.delete(oldestKey);
+  }
+  TRANSCRIPT_CACHE.set(videoId, {
+    data,
+    expiresAt: Date.now() + CACHE_TTL_MS,
+  });
+}
+
 function parseYouTubeUrl(input) {
   if (!input || typeof input !== 'string' || !input.trim()) {
     return { videoId: null, reason: 'empty' };
   }
 
-  // Extract first URL-like token if user pasted mobile share text like "Check this out https://youtu.be/..."
   let candidate = input.trim();
   const embeddedUrlMatch = candidate.match(/https?:\/\/[^\s]+/i);
   if (embeddedUrlMatch) {
     candidate = embeddedUrlMatch[0];
   }
 
-  // Support bare 11-character video ID if explicitly pasted
   if (VIDEO_ID_RE.test(candidate)) {
     return { videoId: candidate, reason: null };
   }
@@ -74,7 +96,6 @@ function parseYouTubeUrl(input) {
     return { videoId: null, reason: 'not_youtube' };
   }
 
-  // 1. Short links: youtu.be/<videoId>
   if (host === 'youtu.be' || host === 'www.youtu.be') {
     const segments = parsed.pathname.split('/').filter(Boolean);
     const id = segments[0];
@@ -84,7 +105,6 @@ function parseYouTubeUrl(input) {
     return { videoId: null, reason: 'missing_video_id' };
   }
 
-  // 2. Standard watch links: youtube.com/watch?v=<videoId>
   const vParam = parsed.searchParams.get('v');
   if (vParam) {
     if (VIDEO_ID_RE.test(vParam)) {
@@ -93,7 +113,6 @@ function parseYouTubeUrl(input) {
     return { videoId: null, reason: 'invalid_video_id' };
   }
 
-  // 3. Path-based links: /shorts/<id>, /embed/<id>, /live/<id>, /v/<id>
   const parts = parsed.pathname.split('/').filter(Boolean);
   if (parts.length >= 2 && ['shorts', 'embed', 'live', 'v', 'e'].includes(parts[0].toLowerCase())) {
     const id = parts[1];
@@ -103,7 +122,6 @@ function parseYouTubeUrl(input) {
     return { videoId: null, reason: 'invalid_video_id' };
   }
 
-  // Detect channel or playlist links so we can give a helpful message
   if (
     parts[0] === 'playlist' ||
     parts[0] === 'channel' ||
@@ -151,8 +169,38 @@ function formatTimestamp(seconds) {
 async function fetchWithTimeout(url, options = {}) {
   return fetch(url, {
     ...options,
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    signal: AbortSignal.timeout(options.timeoutMs || FETCH_TIMEOUT_MS),
   });
+}
+
+async function getVisitorData() {
+  if (cachedVisitorData.value && Date.now() < cachedVisitorData.expiresAt) {
+    return cachedVisitorData.value;
+  }
+  try {
+    const res = await fetchWithTimeout('https://www.youtube.com/sw.js_data', {
+      timeoutMs: 5000,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
+    });
+    if (res.ok) {
+      const txt = await res.text();
+      const match = txt.match(/Cgt[a-zA-Z0-9_%-]+/);
+      if (match) {
+        const decoded = decodeURIComponent(match[0]);
+        cachedVisitorData = {
+          value: decoded,
+          expiresAt: Date.now() + 30 * 60 * 1000,
+        };
+        return decoded;
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+  return '';
 }
 
 async function fetchOEmbed(videoId) {
@@ -161,6 +209,7 @@ async function fetchOEmbed(videoId) {
       `https://www.youtube.com/watch?v=${videoId}`
     )}&format=json`;
     const res = await fetchWithTimeout(oembedUrl, {
+      timeoutMs: 8000,
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
     });
     if (!res.ok) return null;
@@ -207,94 +256,229 @@ function extractJsonObjectAfterMarker(html, markers) {
   return null;
 }
 
-async function fetchPlayerData(videoId) {
-  let androidPlayer = null;
-  let webPlayer = null;
+async function callInnertubePlayer(videoId, clientConfig, headersExtra, visitorData) {
+  const clientPayload = { ...clientConfig };
+  if (visitorData) {
+    clientPayload.visitorData = visitorData;
+  }
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept-Language': 'en-US,en;q=0.9',
+    Origin: 'https://www.youtube.com',
+    ...headersExtra,
+  };
+  if (visitorData) {
+    headers['X-Goog-Visitor-Id'] = visitorData;
+  }
 
-  const watchRes = await fetchWithTimeout(`https://www.youtube.com/watch?v=${videoId}&hl=en`, {
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      'Accept-Language': 'en-US,en;q=0.9',
-      // Bypass regional EU cookie consent wall so watch HTML always contains player data
-      Cookie: 'CONSENT=YES+cb; SOCS=CAISNQgDEitib3FfaWRlbnRpdHlmcm9udGVuZHVpc2VydmVyXzIwMjMwODI5LjA3X3AxGgJlbiACGgYIgJnPpwY',
-    },
+  const res = await fetchWithTimeout('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      videoId,
+      context: { client: clientPayload },
+    }),
   });
 
-  const html = await watchRes.text();
-  webPlayer = extractJsonObjectAfterMarker(html, [
-    'var ytInitialPlayerResponse =',
-    'ytInitialPlayerResponse =',
-  ]);
+  if (!res.ok) return null;
+  return await res.json();
+}
 
-  const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
-  if (apiKeyMatch) {
-    const apiKey = apiKeyMatch[1];
-    try {
-      const playerRes = await fetchWithTimeout(
-        `https://www.youtube.com/youtubei/v1/player?key=${apiKey}`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
-            'Accept-Language': 'en-US,en;q=0.9',
-          },
-          body: JSON.stringify({
-            context: {
-              client: {
-                clientName: 'ANDROID',
-                clientVersion: '20.10.38',
-                androidSdkVersion: 34,
-                hl: 'en',
-                gl: 'US',
-              },
-            },
-            videoId,
-          }),
-        }
-      );
+async function fetchPlayerData(videoId) {
+  const visitorData = await getVisitorData();
+  let lastPlayer = null;
 
-      if (playerRes.ok) {
-        androidPlayer = await playerRes.json();
-        if (androidPlayer?.captions?.playerCaptionsTracklistRenderer?.captionTracks?.length) {
-          return androidPlayer;
-        }
+  // Strategy 1: Direct IOS Innertube client (does not depend on /watch HTML scraping)
+  try {
+    const iosPlayer = await callInnertubePlayer(
+      videoId,
+      {
+        clientName: 'IOS',
+        clientVersion: '20.10.4',
+        deviceMake: 'Apple',
+        deviceModel: 'iPhone16,2',
+        osName: 'iPhone',
+        osVersion: '18.3.2.22D82',
+        hl: 'en',
+        gl: 'US',
+      },
+      {
+        'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+        'X-YouTube-Client-Name': '5',
+        'X-YouTube-Client-Version': '20.10.4',
+      },
+      visitorData
+    );
+    if (iosPlayer) {
+      lastPlayer = iosPlayer;
+      if (iosPlayer?.captions?.playerCaptionsTracklistRenderer?.captionTracks?.length) {
+        return iosPlayer;
       }
-    } catch {
-      // Fall back to webPlayer below
     }
+  } catch {
+    // Continue to next client
   }
 
-  if (webPlayer?.captions?.playerCaptionsTracklistRenderer?.captionTracks?.length) {
-    return webPlayer;
+  // Strategy 2: Direct ANDROID Innertube client
+  try {
+    const androidPlayer = await callInnertubePlayer(
+      videoId,
+      {
+        clientName: 'ANDROID',
+        clientVersion: '20.10.38',
+        androidSdkVersion: 34,
+        osName: 'Android',
+        osVersion: '14',
+        hl: 'en',
+        gl: 'US',
+      },
+      {
+        'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
+        'X-YouTube-Client-Name': '3',
+        'X-YouTube-Client-Version': '20.10.38',
+      },
+      visitorData
+    );
+    if (androidPlayer) {
+      lastPlayer = androidPlayer;
+      if (androidPlayer?.captions?.playerCaptionsTracklistRenderer?.captionTracks?.length) {
+        return androidPlayer;
+      }
+    }
+  } catch {
+    // Continue to watch page fallback
   }
 
-  return webPlayer || androidPlayer;
+  // Strategy 3: Watch page HTML ytInitialPlayerResponse
+  try {
+    const watchRes = await fetchWithTimeout(`https://www.youtube.com/watch?v=${videoId}&hl=en`, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+        Cookie:
+          'CONSENT=YES+cb; SOCS=CAISNQgDEitib3FfaWRlbnRpdHlmcm9udGVuZHVpc2VydmVyXzIwMjMwODI5LjA3X3AxGgJlbiACGgYIgJnPpwY',
+      },
+    });
+    const html = await watchRes.text();
+    const webPlayer = extractJsonObjectAfterMarker(html, [
+      'var ytInitialPlayerResponse =',
+      'ytInitialPlayerResponse =',
+    ]);
+    if (webPlayer?.captions?.playerCaptionsTracklistRenderer?.captionTracks?.length) {
+      return webPlayer;
+    }
+    if (webPlayer) {
+      lastPlayer = webPlayer;
+    }
+  } catch {
+    // Return lastPlayer below
+  }
+
+  return lastPlayer;
 }
 
 /**
- * Selects English captions first (manual -> auto-generated),
- * or falls back to the video's default language caption track.
+ * Cloud Datacenter Fallback via Supadata Transcript API (when SUPADATA_API_KEY is configured).
+ * Automatically prioritizes English, or falls back to the video's native default language.
  */
+async function fetchViaSupadataFallback(videoId, oembed) {
+  const apiKey = (process.env.SUPADATA_API_KEY || '').trim();
+  if (!apiKey) return null;
+
+  const targetUrl = `https://www.youtube.com/watch?v=${videoId}`;
+
+  async function requestSupadata(langParam) {
+    const qs = new URLSearchParams({ url: targetUrl, mode: 'native' });
+    if (langParam) qs.set('lang', langParam);
+    const res = await fetchWithTimeout(`https://api.supadata.ai/v1/transcript?${qs.toString()}`, {
+      headers: {
+        'x-api-key': apiKey,
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  }
+
+  try {
+    // 1. Try English first
+    let data = await requestSupadata('en');
+
+    // If Supadata returned a non-English fallback or empty when lang=en wasn't available, check content
+    if (!data || !Array.isArray(data.content) || data.content.length === 0) {
+      data = await requestSupadata(null);
+    }
+
+    if (!data || !Array.isArray(data.content) || data.content.length === 0) {
+      return null;
+    }
+
+    const segments = [];
+    let maxEndSec = 0;
+    for (const item of data.content) {
+      const text = decodeHtmlEntities(item.text || '');
+      if (!text) continue;
+      const start = Number(((item.offset || 0) / 1000).toFixed(2));
+      const duration = Number(((item.duration || 0) / 1000).toFixed(2));
+      if (start + duration > maxEndSec) maxEndSec = start + duration;
+      segments.push({
+        start,
+        duration,
+        timestamp: formatTimestamp(start),
+        text,
+      });
+    }
+
+    if (segments.length === 0) return null;
+
+    const langCode = data.lang || 'en';
+    const langDisplayNames =
+      typeof Intl !== 'undefined' && Intl.DisplayNames
+        ? new Intl.DisplayNames(['en'], { type: 'language' })
+        : null;
+    let languageLabel = langCode;
+    try {
+      if (langDisplayNames) {
+        languageLabel = langDisplayNames.of(langCode) || langCode;
+      }
+    } catch {
+      languageLabel = langCode;
+    }
+
+    return {
+      videoId,
+      title: oembed?.title || 'YouTube Video',
+      channel: oembed?.author_name || 'YouTube Creator',
+      durationSeconds: Math.round(maxEndSec),
+      durationFormatted: maxEndSec > 0 ? formatTimestamp(maxEndSec) : null,
+      thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      thumbnailMaxUrl: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+      language: languageLabel,
+      languageCode: langCode,
+      isAutoGenerated: false,
+      segments,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function pickBestCaptionTrack(captionRenderer) {
   const tracks = captionRenderer?.captionTracks;
   if (!Array.isArray(tracks) || tracks.length === 0) return null;
 
   const isEnglish = (code) => typeof code === 'string' && /^en(?:-[a-zA-Z0-9]+)*$/i.test(code);
 
-  // 1. Prefer exact English ("en") manual, then regional English ("en-US", "en-GB") manual
   const exactEnManual = tracks.find((t) => t.languageCode?.toLowerCase() === 'en' && t.kind !== 'asr');
   if (exactEnManual) return exactEnManual;
 
   const regionalEnManual = tracks.find((t) => isEnglish(t.languageCode) && t.kind !== 'asr');
   if (regionalEnManual) return regionalEnManual;
 
-  // 2. Auto-generated English track
   const autoEn = tracks.find((t) => isEnglish(t.languageCode));
   if (autoEn) return autoEn;
 
-  // 3. Video's designated default language caption track from audioTracks metadata
   const audioTracks = captionRenderer?.audioTracks;
   if (Array.isArray(audioTracks) && audioTracks.length > 0) {
     const defaultAudioIdx =
@@ -314,7 +498,6 @@ function pickBestCaptionTrack(captionRenderer) {
     }
   }
 
-  // 4. Fallback to first manual track, or first available track
   const manualAny = tracks.find((t) => t.kind !== 'asr');
   return manualAny || tracks[0];
 }
@@ -328,7 +511,6 @@ function parseCaptionPayload(raw) {
   if (!raw || typeof raw !== 'string') return [];
   const trimmed = raw.trim();
 
-  // JSON3 format
   if (trimmed.startsWith('{')) {
     try {
       const data = JSON.parse(trimmed);
@@ -350,11 +532,10 @@ function parseCaptionPayload(raw) {
         if (segments.length > 0) return segments;
       }
     } catch {
-      // Fall through to XML parsing
+      // Fall through to XML
     }
   }
 
-  // XML timedtext format (<p t="1230" d="3000"> or <text start="1.23" dur="3.0">)
   const segments = [];
   const pRegex = /<p\b([^>]*)>([\s\S]*?)<\/p>/g;
   let match;
@@ -423,13 +604,18 @@ function classifyPlayabilityError(playability, hasOEmbed) {
         'VIDEO_AGE_RESTRICTED'
       );
     }
-    if (!hasOEmbed) {
+    if (reasonText.includes('bot') || hasOEmbed) {
       return new TranscriptError(
-        'This video is private or requires signing in to YouTube.',
-        403,
-        'VIDEO_LOGIN_REQUIRED'
+        'YouTube temporarily rate-limited this cloud server IP. Please retry in a moment or configure SUPADATA_API_KEY.',
+        503,
+        'BOT_CHALLENGE'
       );
     }
+    return new TranscriptError(
+      'This video is private or requires signing in to YouTube.',
+      403,
+      'VIDEO_LOGIN_REQUIRED'
+    );
   }
 
   if (status === 'LIVE_STREAM_OFFLINE') {
@@ -489,6 +675,11 @@ async function getTranscriptData(rawUrl) {
     );
   }
 
+  const cached = getCachedTranscript(videoId);
+  if (cached) {
+    return cached;
+  }
+
   let oembed;
   let playerData;
   try {
@@ -512,6 +703,13 @@ async function getTranscriptData(rawUrl) {
   const chosenTrack = pickBestCaptionTrack(captionRenderer);
 
   if (!chosenTrack || !chosenTrack.baseUrl) {
+    // Attempt cloud fallback if configured (handles AWS/Render datacenter IP blocks cleanly)
+    const fallbackResult = await fetchViaSupadataFallback(videoId, oembed);
+    if (fallbackResult) {
+      setCachedTranscript(videoId, fallbackResult);
+      return fallbackResult;
+    }
+
     const playabilityErr = classifyPlayabilityError(playerData?.playabilityStatus, Boolean(oembed));
     if (playabilityErr) {
       throw playabilityErr;
@@ -529,11 +727,15 @@ async function getTranscriptData(rawUrl) {
     trackUrl += (trackUrl.includes('?') ? '&' : '?') + 'fmt=json3';
   }
 
+  const trackUserAgent = trackUrl.includes('c=IOS')
+    ? 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)'
+    : 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip';
+
   let segments = [];
   try {
     const captionRes = await fetchWithTimeout(trackUrl, {
       headers: {
-        'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
+        'User-Agent': trackUserAgent,
         'Accept-Language': 'en-US,en;q=0.9',
       },
     });
@@ -545,9 +747,7 @@ async function getTranscriptData(rawUrl) {
 
     if (segments.length === 0) {
       const xmlRes = await fetchWithTimeout(chosenTrack.baseUrl, {
-        headers: {
-          'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
-        },
+        headers: { 'User-Agent': trackUserAgent },
       });
       if (xmlRes.ok) {
         const rawXml = await xmlRes.text();
@@ -555,6 +755,13 @@ async function getTranscriptData(rawUrl) {
       }
     }
   } catch {
+    // Try cloud fallback before failing
+    const fallbackResult = await fetchViaSupadataFallback(videoId, oembed);
+    if (fallbackResult) {
+      setCachedTranscript(videoId, fallbackResult);
+      return fallbackResult;
+    }
+
     throw new TranscriptError(
       'Found captions for this video, but downloading the transcript timed out. Please try again.',
       502,
@@ -563,6 +770,12 @@ async function getTranscriptData(rawUrl) {
   }
 
   if (segments.length === 0) {
+    const fallbackResult = await fetchViaSupadataFallback(videoId, oembed);
+    if (fallbackResult) {
+      setCachedTranscript(videoId, fallbackResult);
+      return fallbackResult;
+    }
+
     throw new TranscriptError(
       'A caption track was found for this video, but it contained no readable spoken text.',
       422,
@@ -579,7 +792,7 @@ async function getTranscriptData(rawUrl) {
   const videoDetails = playerData?.videoDetails || {};
   const durationSeconds = Number(videoDetails.lengthSeconds || 0);
 
-  return {
+  const result = {
     videoId,
     title: videoDetails.title || oembed?.title || 'YouTube Video',
     channel: videoDetails.author || oembed?.author_name || 'YouTube Creator',
@@ -592,6 +805,9 @@ async function getTranscriptData(rawUrl) {
     isAutoGenerated: chosenTrack.kind === 'asr',
     segments,
   };
+
+  setCachedTranscript(videoId, result);
+  return result;
 }
 
 function sendJson(res, statusCode, payload) {
@@ -642,10 +858,11 @@ const server = http.createServer(async (req, res) => {
       if (pubId.startsWith('pub-')) {
         return res.end(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0\n`);
       }
-      return res.end('# Set ADSENSE_CLIENT_ID (e.g. ca-pub-XXXXXXXXXXXXXXXX) in Render Environment Variables to populate ads.txt automatically.\n');
+      return res.end(
+        '# Set ADSENSE_CLIENT_ID (e.g. ca-pub-XXXXXXXXXXXXXXXX) in Render Environment Variables to populate ads.txt automatically.\n'
+      );
     }
 
-    // Serve static files from /public
     let safePath = path.normalize(decodeURIComponent(reqUrl.pathname)).replace(/^(\.\.[\/\\])+/, '');
     if (safePath === '/' || safePath === '\\') {
       safePath = '/index.html';
