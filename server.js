@@ -630,13 +630,13 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && reqUrl.pathname === '/api/config') {
       return sendJson(res, 200, {
-        adsenseClientId: process.env.ADSENSE_CLIENT_ID || '',
+        adsenseClientId: process.env.ADSENSE_CLIENT_ID || 'ca-pub-2345255653282380',
         adsenseSlotId: process.env.ADSENSE_SLOT_ID || '',
       });
     }
 
     if (req.method === 'GET' && reqUrl.pathname === '/ads.txt') {
-      const rawPub = (process.env.ADSENSE_CLIENT_ID || '').trim();
+      const rawPub = (process.env.ADSENSE_CLIENT_ID || 'ca-pub-2345255653282380').trim();
       const pubId = rawPub.replace(/^ca-/, '');
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       if (pubId.startsWith('pub-')) {
