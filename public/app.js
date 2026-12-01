@@ -468,16 +468,20 @@
       const clientId = (cfg.adsenseClientId || '').trim();
       if (!clientId.startsWith('ca-pub-')) return;
 
-      const meta = document.createElement('meta');
-      meta.name = 'google-adsense-account';
-      meta.content = clientId;
-      document.head.appendChild(meta);
+      if (!document.querySelector('meta[name="google-adsense-account"]')) {
+        const meta = document.createElement('meta');
+        meta.name = 'google-adsense-account';
+        meta.content = clientId;
+        document.head.appendChild(meta);
+      }
 
-      const script = document.createElement('script');
-      script.async = true;
-      script.crossOrigin = 'anonymous';
-      script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`;
-      document.head.appendChild(script);
+      if (!document.querySelector('script[src*="adsbygoogle.js"]')) {
+        const script = document.createElement('script');
+        script.async = true;
+        script.crossOrigin = 'anonymous';
+        script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`;
+        document.head.appendChild(script);
+      }
 
       if (cfg.adsenseSlotId) {
         const adWrap = document.getElementById('ad-banner-wrap');
