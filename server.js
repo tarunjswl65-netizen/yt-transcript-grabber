@@ -628,6 +628,23 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { status: 'ok' });
     }
 
+    if (req.method === 'GET' && reqUrl.pathname === '/api/config') {
+      return sendJson(res, 200, {
+        adsenseClientId: process.env.ADSENSE_CLIENT_ID || '',
+        adsenseSlotId: process.env.ADSENSE_SLOT_ID || '',
+      });
+    }
+
+    if (req.method === 'GET' && reqUrl.pathname === '/ads.txt') {
+      const rawPub = (process.env.ADSENSE_CLIENT_ID || '').trim();
+      const pubId = rawPub.replace(/^ca-/, '');
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      if (pubId.startsWith('pub-')) {
+        return res.end(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0\n`);
+      }
+      return res.end('# Set ADSENSE_CLIENT_ID (e.g. ca-pub-XXXXXXXXXXXXXXXX) in Render Environment Variables to populate ads.txt automatically.\n');
+    }
+
     // Serve static files from /public
     let safePath = path.normalize(decodeURIComponent(reqUrl.pathname)).replace(/^(\.\.[\/\\])+/, '');
     if (safePath === '/' || safePath === '\\') {
