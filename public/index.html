@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YT Transcript Grabber — Instant YouTube Transcripts</title>
+  <meta name="description" content="Extract clean, readable transcripts from any YouTube video in seconds. Copy or download as .txt with optional timestamps." />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <main class="app-shell">
+    <!-- Header -->
+    <header class="hero">
+      <div class="brand-badge">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="20" height="14" viewBox="0 0 20 14" fill="none">
+            <rect width="20" height="14" rx="4" fill="#FF0033" />
+            <path d="M8 4L13.5 7L8 10V4Z" fill="#FFFFFF" />
+          </svg>
+        </span>
+        <span class="brand-label">YT Transcript Grabber</span>
+      </div>
+
+      <h1 class="hero-title">Grab any YouTube transcript in seconds.</h1>
+      <p class="hero-subtitle">
+        Paste a video link below to extract a clean, readable transcript—ready to read, copy, or save.
+      </p>
+    </header>
+
+    <!-- Input Section -->
+    <section class="input-card" aria-label="YouTube URL Input">
+      <form id="transcript-form" class="url-form" novalidate>
+        <div class="input-wrapper">
+          <span class="input-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            </svg>
+          </span>
+          <input
+            type="url"
+            id="video-url"
+            class="url-input"
+            placeholder="Paste YouTube video link here..."
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="YouTube video URL"
+            required
+          />
+          <button
+            type="button"
+            id="clear-btn"
+            class="clear-btn hidden"
+            aria-label="Clear input"
+            title="Clear URL"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <button type="submit" id="submit-btn" class="primary-btn">
+          <span class="btn-spinner hidden" id="btn-spinner" aria-hidden="true"></span>
+          <span id="submit-btn-text">Get Transcript</span>
+        </button>
+      </form>
+
+      <div class="sample-row">
+        <button type="button" id="sample-btn" class="sample-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          <span>Try with a sample link</span>
+        </button>
+      </div>
+
+      <!-- Inline Error Alert -->
+      <div id="error-banner" class="error-banner hidden" role="alert">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+        </svg>
+        <span id="error-message">Unable to fetch transcript.</span>
+      </div>
+    </section>
+
+    <!-- Loading Spinner & Skeleton -->
+    <section id="loading-state" class="result-section hidden" aria-live="polite" aria-busy="true">
+      <div class="loading-indicator">
+        <span class="loading-ring" aria-hidden="true"></span>
+        <div class="loading-copy">
+          <p class="loading-title">Fetching transcript from YouTube…</p>
+          <p class="loading-sub">Checking English &amp; default caption tracks</p>
+        </div>
+      </div>
+      <div class="video-card skeleton-card">
+        <div class="skeleton skeleton-thumb"></div>
+        <div class="video-meta">
+          <div class="skeleton skeleton-line skeleton-title"></div>
+          <div class="skeleton skeleton-line skeleton-sub"></div>
+          <div class="skeleton skeleton-line skeleton-pills"></div>
+        </div>
+      </div>
+      <div class="transcript-card skeleton-card">
+        <div class="skeleton skeleton-line" style="width: 92%"></div>
+        <div class="skeleton skeleton-line" style="width: 85%"></div>
+        <div class="skeleton skeleton-line" style="width: 96%"></div>
+        <div class="skeleton skeleton-line" style="width: 78%"></div>
+        <div class="skeleton skeleton-line" style="width: 88%"></div>
+      </div>
+    </section>
+
+    <!-- Results: Video Preview & Transcript Output -->
+    <section id="result-section" class="result-section hidden" aria-live="polite">
+      <!-- Video Preview Card -->
+      <article class="video-card">
+        <a
+          id="video-thumb-link"
+          href="#"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="thumb-container"
+          title="Watch on YouTube"
+        >
+          <img id="video-thumbnail" src="" alt="Video thumbnail" class="video-thumb" />
+          <span class="thumb-play-overlay" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </span>
+          <span id="video-duration" class="duration-badge hidden">00:00</span>
+        </a>
+
+        <div class="video-meta">
+          <div class="meta-badges">
+            <span id="sample-pill" class="meta-pill sample-pill hidden">Sample Preview</span>
+            <span id="language-pill" class="meta-pill">English</span>
+            <span id="stats-pill" class="meta-pill muted-pill">0 words</span>
+          </div>
+          <h2 id="video-title" class="video-title">Video Title</h2>
+          <p id="video-channel" class="video-channel">Channel Name</p>
+        </div>
+      </article>
+
+      <!-- Transcript Card -->
+      <div class="transcript-card">
+        <!-- Toolbar: Timestamp Toggle + Copy & Download Actions -->
+        <div class="transcript-toolbar">
+          <label class="toggle-control" for="timestamp-toggle">
+            <input type="checkbox" id="timestamp-toggle" checked />
+            <span class="toggle-track" aria-hidden="true">
+              <span class="toggle-thumb"></span>
+            </span>
+            <span class="toggle-label">Timestamps <code class="ts-hint">[00:15]</code></span>
+          </label>
+
+          <div class="action-buttons">
+            <button type="button" id="copy-btn" class="action-btn">
+              <svg id="copy-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span id="copy-btn-label">Copy Transcript</span>
+            </button>
+
+            <button type="button" id="download-btn" class="action-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>Download .txt</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Readable Transcript Box -->
+        <div id="transcript-box" class="transcript-box" tabindex="0" aria-label="Video transcript"></div>
+      </div>
+    </section>
+
+    <footer class="app-footer">
+      <p>Built for fast reading &amp; note-taking &middot; Works with public captioned YouTube videos</p>
+    </footer>
+  </main>
+
+  <!-- Toast Confirmation -->
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true">
+    <span class="toast-icon" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+    </span>
+    <span id="toast-text">Copied!</span>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
