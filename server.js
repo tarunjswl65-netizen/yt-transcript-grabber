@@ -813,17 +813,19 @@ async function getTranscriptData(rawUrl) {
   return result;
 }
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, isHead = false) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
-  res.end(JSON.stringify(payload));
+  res.end(isHead ? undefined : JSON.stringify(payload));
 }
 
 const server = http.createServer(async (req, res) => {
   try {
     const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const isHead = req.method === 'HEAD';
+    const isGetOrHead = req.method === 'GET' || isHead;
 
     if (req.method === 'GET' && reqUrl.pathname === '/api/transcript') {
       const videoUrl = reqUrl.searchParams.get('url');
@@ -843,21 +845,27 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    if (req.method === 'GET' && reqUrl.pathname === '/api/health') {
-      return sendJson(res, 200, { status: 'ok' });
+    if (isGetOrHead && reqUrl.pathname === '/api/health') {
+      return sendJson(res, 200, { status: 'ok' }, isHead);
     }
 
-    if (req.method === 'GET' && reqUrl.pathname === '/api/config') {
-      return sendJson(res, 200, {
-        adsenseClientId: process.env.ADSENSE_CLIENT_ID || 'ca-pub-2345255653282380',
-        adsenseSlotId: process.env.ADSENSE_SLOT_ID || '',
-      });
+    if (isGetOrHead && reqUrl.pathname === '/api/config') {
+      return sendJson(
+        res,
+        200,
+        {
+          adsenseClientId: process.env.ADSENSE_CLIENT_ID || 'ca-pub-2345255653282380',
+          adsenseSlotId: process.env.ADSENSE_SLOT_ID || '',
+        },
+        isHead
+      );
     }
 
-    if (req.method === 'GET' && reqUrl.pathname === '/ads.txt') {
+    if (isGetOrHead && reqUrl.pathname === '/ads.txt') {
       const rawPub = (process.env.ADSENSE_CLIENT_ID || 'ca-pub-2345255653282380').trim();
       const pubId = rawPub.replace(/^ca-/, '');
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      if (isHead) return res.end();
       if (pubId.startsWith('pub-')) {
         return res.end(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0\n`);
       }
@@ -871,21 +879,21 @@ const server = http.createServer(async (req, res) => {
     const proto = protoHeader || (hostHeader.startsWith('localhost') || hostHeader.startsWith('127.0.0.1') ? 'http' : 'https');
     const origin = `${proto}://${hostHeader}`;
 
-    if (req.method === 'GET' && reqUrl.pathname === '/robots.txt') {
+    if (isGetOrHead && reqUrl.pathname === '/robots.txt') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-      return res.end(buildRobotsTxt(origin));
+      return res.end(isHead ? undefined : buildRobotsTxt(origin));
     }
 
-    if (req.method === 'GET' && reqUrl.pathname === '/sitemap.xml') {
+    if (isGetOrHead && reqUrl.pathname === '/sitemap.xml') {
       res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
-      return res.end(buildSitemapXml(origin));
+      return res.end(isHead ? undefined : buildSitemapXml(origin));
     }
 
-    if (req.method === 'GET') {
+    if (isGetOrHead) {
       const ssrHtml = getPageHtml(reqUrl.pathname, origin);
       if (ssrHtml) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        return res.end(ssrHtml);
+        return res.end(isHead ? undefined : ssrHtml);
       }
     }
 
@@ -904,14 +912,14 @@ const server = http.createServer(async (req, res) => {
       if (err) {
         if (err.code === 'ENOENT') {
           res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-          return res.end('Not found');
+          return res.end(isHead ? undefined : 'Not found');
         }
         res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-        return res.end('Internal server error');
+        return res.end(isHead ? undefined : 'Internal server error');
       }
       const ext = path.extname(filePath).toLowerCase();
       res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-      res.end(content);
+      res.end(isHead ? undefined : content);
     });
   } catch {
     if (!res.headersSent) {
