@@ -14,6 +14,7 @@ const MAX_CACHE_ENTRIES = 300;
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
 let cachedVisitorData = { value: '', expiresAt: 0 };
+let cloudDirectBlockedUntil = 0;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -275,6 +276,7 @@ async function callInnertubePlayer(videoId, clientConfig, headersExtra, visitorD
   }
 
   const res = await fetchWithTimeout('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    timeoutMs: 4500,
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -287,7 +289,24 @@ async function callInnertubePlayer(videoId, clientConfig, headersExtra, visitorD
   return await res.json();
 }
 
+function isBotOrLoginBlock(player) {
+  const status = player?.playabilityStatus?.status;
+  if (status !== 'LOGIN_REQUIRED') return false;
+  const msg = [
+    player?.playabilityStatus?.reason || '',
+    ...(Array.isArray(player?.playabilityStatus?.messages) ? player.playabilityStatus.messages : []),
+  ]
+    .join(' ')
+    .toLowerCase();
+  return !msg.includes('private') && !msg.includes('age');
+}
+
 async function fetchPlayerData(videoId) {
+  const hasCloudFallback = Boolean((process.env.SUPADATA_API_KEY || '').trim());
+  if (hasCloudFallback && Date.now() < cloudDirectBlockedUntil) {
+    return null;
+  }
+
   const visitorData = await getVisitorData();
   let lastPlayer = null;
 
@@ -317,9 +336,22 @@ async function fetchPlayerData(videoId) {
       if (iosPlayer?.captions?.playerCaptionsTracklistRenderer?.captionTracks?.length) {
         return iosPlayer;
       }
+      // If cloud IP hit YouTube's datacenter bot gate and Supadata fallback is available,
+      // short-circuit immediately instead of wasting 15s on ANDROID and /watch on the same blocked IP.
+      if (hasCloudFallback && isBotOrLoginBlock(iosPlayer)) {
+        cloudDirectBlockedUntil = Date.now() + 15 * 60 * 1000;
+        return iosPlayer;
+      }
     }
   } catch {
-    // Continue to next client
+    if (hasCloudFallback) {
+      return null;
+    }
+  }
+
+  // If Supadata fallback is configured and IOS returned OK/no-tracks, skip slow HTML scraping
+  if (hasCloudFallback && lastPlayer) {
+    return lastPlayer;
   }
 
   // Strategy 2: Direct ANDROID Innertube client
@@ -401,7 +433,30 @@ async function fetchViaSupadataFallback(videoId, oembed) {
       },
     });
     if (!res.ok) return null;
-    return await res.json();
+    let body = await res.json();
+
+    // Handle HTTP 202 async job polling if returned for larger/uncached videos
+    if (body && body.jobId && !Array.isArray(body.content)) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const pollRes = await fetchWithTimeout(
+          `https://api.supadata.ai/v1/transcript/${encodeURIComponent(body.jobId)}`,
+          {
+            timeoutMs: 6000,
+            headers: { 'x-api-key': apiKey, Accept: 'application/json' },
+          }
+        );
+        if (!pollRes.ok) break;
+        const pollJson = await pollRes.json();
+        if (Array.isArray(pollJson?.content)) {
+          body = pollJson;
+          break;
+        }
+        if (pollJson?.status === 'failed') break;
+      }
+    }
+
+    return body;
   }
 
   try {
