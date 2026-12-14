@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
+const { getPageHtml, buildSitemapXml, buildRobotsTxt } = require('./pages');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -863,6 +864,29 @@ const server = http.createServer(async (req, res) => {
       return res.end(
         '# Set ADSENSE_CLIENT_ID (e.g. ca-pub-XXXXXXXXXXXXXXXX) in Render Environment Variables to populate ads.txt automatically.\n'
       );
+    }
+
+    const protoHeader = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const hostHeader = req.headers.host || 'yt-transcript-grabber.onrender.com';
+    const proto = protoHeader || (hostHeader.startsWith('localhost') || hostHeader.startsWith('127.0.0.1') ? 'http' : 'https');
+    const origin = `${proto}://${hostHeader}`;
+
+    if (req.method === 'GET' && reqUrl.pathname === '/robots.txt') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end(buildRobotsTxt(origin));
+    }
+
+    if (req.method === 'GET' && reqUrl.pathname === '/sitemap.xml') {
+      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
+      return res.end(buildSitemapXml(origin));
+    }
+
+    if (req.method === 'GET') {
+      const ssrHtml = getPageHtml(reqUrl.pathname, origin);
+      if (ssrHtml) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(ssrHtml);
+      }
     }
 
     let safePath = path.normalize(decodeURIComponent(reqUrl.pathname)).replace(/^(\.\.[\/\\])+/, '');
