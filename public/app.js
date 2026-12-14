@@ -291,7 +291,7 @@
     }
     const controller = new AbortController();
     activeController = controller;
-    const timeoutId = setTimeout(() => controller.abort('timeout'), 20000);
+    const timeoutId = setTimeout(() => controller.abort('timeout'), 45000);
 
     hideError();
     setLoading(true);
