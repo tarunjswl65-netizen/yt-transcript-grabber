@@ -19,6 +19,25 @@
   <div class="ambient-glow" aria-hidden="true"></div>
 
   <main class="app-shell">
+    <!-- Top Site Navigation -->
+    <nav class="site-nav" aria-label="Primary navigation">
+      <a href="/" class="nav-brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="20" height="14" viewBox="0 0 20 14" fill="none">
+            <rect width="20" height="14" rx="4" fill="#FF0033" />
+            <path d="M8 4L13.5 7L8 10V4Z" fill="#FFFFFF" />
+          </svg>
+        </span>
+        <span>YT Transcript Grabber</span>
+      </a>
+      <div class="nav-links">
+        <a href="/" class="nav-link active">Transcript Tool</a>
+        <a href="/guides" class="nav-link">Guides</a>
+        <a href="/about" class="nav-link">About</a>
+        <a href="/contact" class="nav-link">Contact</a>
+      </div>
+    </nav>
+
     <!-- Header -->
     <header class="hero">
       <div class="brand-badge">
@@ -238,21 +257,67 @@
         </details>
         <details class="faq-item">
           <summary>Why does a video say captions are unavailable?</summary>
-          <p>Some creators disable subtitles on their uploads, and private, members-only, or active live streams do not expose public caption tracks. Try any public video where the YouTube CC button is available.</p>
+          <p>Some creators disable subtitles on their uploads, and private, members-only, or active live streams do not expose public caption tracks. Read our <a href="/guides/fix-missing-youtube-captions-troubleshooting" style="color:#ff4d70">Missing Captions Troubleshooting Guide</a> for full details.</p>
         </details>
+      </div>
+    </section>
+
+    <!-- Featured Editorial Guides for Students & Creators -->
+    <section class="info-section" aria-labelledby="guides-preview-heading">
+      <div class="section-header-row">
+        <h2 id="guides-preview-heading" class="section-heading">Practical Guides &amp; Workflows</h2>
+        <a href="/guides" class="view-all-link">View all 8 guides &rarr;</a>
+      </div>
+      <div class="guides-grid home-guides-grid">
+        <article class="guide-card">
+          <div class="guide-card-meta">
+            <span class="meta-pill">Study &amp; Productivity</span>
+            <span class="guide-read-time">6 min read</span>
+          </div>
+          <h3 class="guide-card-title"><a href="/guides/youtube-lectures-to-study-notes">How to Turn Long YouTube Lectures into Exam-Ready Study Notes</a></h3>
+          <p class="guide-card-summary">Convert 2-hour university lectures and coding tutorials into structured active-recall study notes using timestamp anchors.</p>
+        </article>
+        <article class="guide-card">
+          <div class="guide-card-meta">
+            <span class="meta-pill">Content Strategy</span>
+            <span class="guide-read-time">7 min read</span>
+          </div>
+          <h3 class="guide-card-title"><a href="/guides/repurpose-youtube-videos-into-blog-posts">How Creators Repurpose YouTube Transcripts into SEO Blog Posts</a></h3>
+          <p class="guide-card-summary">Transform spoken video scripts into polished, search-friendly articles and weekly newsletters without thin spoken filler.</p>
+        </article>
+        <article class="guide-card">
+          <div class="guide-card-meta">
+            <span class="meta-pill">Research &amp; Journalism</span>
+            <span class="guide-read-time">6 min read</span>
+          </div>
+          <h3 class="guide-card-title"><a href="/guides/research-interviews-podcasts-with-transcripts">Using Video Transcripts for Academic Research &amp; Fact-Checking</a></h3>
+          <p class="guide-card-summary">Verify primary-source quotes, build timestamped citation tables, and search across multi-hour interviews accurately.</p>
+        </article>
+        <article class="guide-card">
+          <div class="guide-card-meta">
+            <span class="meta-pill">Creator Workflow</span>
+            <span class="guide-read-time">5 min read</span>
+          </div>
+          <h3 class="guide-card-title"><a href="/guides/youtube-timestamp-chapters-guide">How to Create High-Retention YouTube Chapters from Transcripts</a></h3>
+          <p class="guide-card-summary">Generate clean description chapter timestamps in 3 minutes to improve viewer navigation and Google Key Moments.</p>
+        </article>
       </div>
     </section>
 
     <footer class="app-footer">
       <p>Built for fast reading, study notes &amp; content research &middot; Works with public captioned YouTube videos</p>
       <nav class="footer-links" aria-label="Legal and site information">
-        <button type="button" class="footer-link-btn" data-modal="about">About</button>
+        <a href="/" class="footer-link-btn">Home</a>
         <span aria-hidden="true">&middot;</span>
-        <button type="button" class="footer-link-btn" data-modal="privacy">Privacy Policy</button>
+        <a href="/guides" class="footer-link-btn">Guides</a>
         <span aria-hidden="true">&middot;</span>
-        <button type="button" class="footer-link-btn" data-modal="terms">Terms of Use</button>
+        <a href="/about" class="footer-link-btn">About</a>
         <span aria-hidden="true">&middot;</span>
-        <button type="button" class="footer-link-btn" data-modal="contact">Contact</button>
+        <a href="/privacy-policy" class="footer-link-btn">Privacy Policy</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="/terms" class="footer-link-btn">Terms of Use</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="/contact" class="footer-link-btn">Contact</a>
       </nav>
     </footer>
   </main>
